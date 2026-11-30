@@ -36,6 +36,7 @@ int mute;
 int level;
 int currentLevel = 0;
 int basetime;
+int weight;
 
 int keyerMode;
 bool USBMode[3];
@@ -157,7 +158,7 @@ int64_t coolDown(alarm_id_t id, void* user_data) {
 
 int64_t turnOff(alarm_id_t id, void* user_data) {
     key(false);
-    add_alarm_in_ms(basetime, *coolDown, user_data, false);
+
     lastChar = to_ms_since_boot(get_absolute_time());
     elements.push_back(*((int*)user_data));
     if (recordMode) {
@@ -169,7 +170,8 @@ int64_t turnOff(alarm_id_t id, void* user_data) {
 
 void doDit() {
     key(true);
-    add_alarm_in_ms(basetime, *turnOff, (void*)&dit, false);
+    add_alarm_in_ms((uint32_t)(((weight) / 50.0f) * (basetime * 1)), *turnOff, (void*)&dit, false);
+    add_alarm_in_ms(basetime * 2, *coolDown, (void*)&dit, false);
     hasSpace = false;
     curent = dit;
     last = dit;
@@ -177,7 +179,8 @@ void doDit() {
 
 void doDah() {
     key(true);
-    add_alarm_in_ms(basetime * 3, *turnOff, (void*)&dah, false);
+    add_alarm_in_ms((uint32_t)(((weight) / 50.0f) * (basetime * 3)), *turnOff, (void*)&dah, false);
+    add_alarm_in_ms(basetime * 4, *coolDown, (void*)&dah, false);
     hasSpace = false;
     curent = dah;
     last = dah;
@@ -291,6 +294,14 @@ int main() {
             self.value = !self.value; reverse = self.value; if (self.value) { dit_pin = 27;dah_pin = 26; } else { dit_pin = 26;dah_pin = 27; }saveSettings();
         },
         [](MenuOption& self) {self.value = reverse;}
+    ));
+
+    optionList.push_back(MenuOption("Weight", "{}", weight, defWeight, 100, 0,
+        [](MenuOption& self) {if (self.value < self.maxValue) { self.value++; weight = self.value; setSpeed(speed); }},
+        [](MenuOption& self) {if (self.value > self.minValue) { self.value--; weight = self.value; setSpeed(speed); }},
+        [](MenuOption& self) {weight = self.value; setSpeed(speed);},
+        [](MenuOption& self) {self.value = weight;}
+
     ));
 
     optionList.push_back(MenuOption("Mute", mute, defMute,
@@ -839,6 +850,7 @@ void loadSettings() {
         dumbMIDI = defDumbMIDI;
         reverse = defReverse;
         highScore = 0;
+        weight = defWeight;
     } else {
         speed = opts->speed;
         tone = opts->tone;
@@ -850,7 +862,7 @@ void loadSettings() {
         dumbMIDI = opts->dumbMIDI;
         reverse = opts->reverse;
         highScore = opts->highScore;
-
+        weight = opts->weight;
     }
     setTone(tone, false);
     setSpeed(speed, false);
@@ -858,7 +870,7 @@ void loadSettings() {
 
 void saveSettings(bool reset) {
     if (reset)multicore_reset_core1();
-    options = { speed, tone, mute, keyerMode,{ USBMode[0],USBMode[1],USBMode[2] },dumbMIDI,reverse, highScore };
+    options = { speed, tone, mute, keyerMode,{ USBMode[0],USBMode[1],USBMode[2] },dumbMIDI,reverse, highScore, weight };
     uint32_t ints = save_and_disable_interrupts();
     flash_range_erase(FLASH_TARGET_OFFSET, FLASH_SECTOR_SIZE);
     flash_range_program(FLASH_TARGET_OFFSET, (const uint8_t*)&options, FLASH_PAGE_SIZE);

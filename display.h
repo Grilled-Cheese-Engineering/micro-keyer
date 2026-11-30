@@ -81,6 +81,7 @@ typedef struct __attribute__((aligned(FLASH_PAGE_SIZE))) {
     bool dumbMIDI;
     bool reverse;
     int highScore;
+    int weight;
 } settings;
 
 extern settings options;

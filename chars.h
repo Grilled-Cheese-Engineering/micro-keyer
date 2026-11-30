@@ -39,6 +39,7 @@ inline int defUSBMode1 = 0;
 inline int defUSBMode2 = 1;
 inline int defDumbMIDI = 0;
 inline int defReverse = 0;
+inline int defWeight = 50;
 
 inline std::string sp = " ";
 inline std::vector<std::vector<int>> chars = {
