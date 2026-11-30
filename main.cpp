@@ -280,7 +280,7 @@ int main() {
     ));
 
     optionList.push_back(MenuOption("Mode", std::vector<std::string>{"Iambic A", "Iambic B", "Ultimatic", "Straight key", "Bug Emu"}, keyerMode, defKeyerMode,
-        [](MenuOption& self) {if (self.valueIndex < 3) { self.valueIndex++; setKeyerMode(self.valueIndex); }},
+        [](MenuOption& self) {if (self.valueIndex < 4) { self.valueIndex++; setKeyerMode(self.valueIndex); }},
         [](MenuOption& self) {if (self.valueIndex > 0) { self.valueIndex--; setKeyerMode(self.valueIndex); }},
         [](MenuOption& self) {setKeyerMode(self.valueIndex);},
         [](MenuOption& self) {self.valueIndex = keyerMode;}
