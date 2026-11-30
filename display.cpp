@@ -23,8 +23,8 @@ void drawMain() {
     gpio_pull_down(19);
 
     float avg = x / 50.0f;
-    float v = ((avg / 4095.0f) * 3.3f) * 2.0f;
 
+    float v = (avg / 595.24375f);
     std::string voltage = std::format(" {:.2f}% ", std::clamp(((v - 3.3f) / (4.1f - 3.3f)) * 100.0f, 0.0f, 100.0f));
 
     ssd1306_draw_string_with_font(&disp, 128 - ((voltage.length() * 5) + (voltage.length() - 1)) - ((status.length() * 5) + (status.length() - 1)) - 8, 2, 1, font_8x5, voltage.c_str());

@@ -23,6 +23,8 @@ int last = -1;
 int curent = -1;
 int next = -1;
 
+int lastPressed = -1;
+
 float minDit = 0.4;
 float ditDahThreshold = 2.4;
 float maxDah = 6;
@@ -277,7 +279,7 @@ int main() {
 
     ));
 
-    optionList.push_back(MenuOption("Mode", std::vector<std::string>{"Iambic A", "Iambic B", "Straight key", "Bug Emu"}, keyerMode, defKeyerMode,
+    optionList.push_back(MenuOption("Mode", std::vector<std::string>{"Iambic A", "Iambic B", "Ultimatic", "Straight key", "Bug Emu"}, keyerMode, defKeyerMode,
         [](MenuOption& self) {if (self.valueIndex < 3) { self.valueIndex++; setKeyerMode(self.valueIndex); }},
         [](MenuOption& self) {if (self.valueIndex > 0) { self.valueIndex--; setKeyerMode(self.valueIndex); }},
         [](MenuOption& self) {setKeyerMode(self.valueIndex);},
@@ -464,6 +466,7 @@ void keyer() {
     last = -1;
     curent = -1;
     next = -1;
+    lastPressed = -1;
     while (true) {
 
         dit_state = !gpio_get(dit_pin);
@@ -501,7 +504,7 @@ void keyer() {
             tud_task();
         } else {
             switch (keyerMode) {
-            case 2:
+            case 3:
                 if (curent == -1 && !dit_state && !dah_state && currentLevel != 0) {
                     currentLevel = 0;
                     pwm_set_gpio_level(pwm_pin, 0);
@@ -554,7 +557,7 @@ void keyer() {
                 }
 
                 break;
-            case 3:
+            case 4:
                 if (curent == -1 && !dah_state && currentLevel != 0) {
                     currentLevel = 0;
                     pwm_set_gpio_level(pwm_pin, 0);
@@ -673,7 +676,6 @@ void keyer() {
 
                 break;
             case 0:
-
                 if (curent == -1) {
                     if (last == dit && dit_state && dah_state) {
                         doDit();
@@ -715,10 +717,61 @@ void keyer() {
                 }
 
                 break;
+            case 2:
+                if (!lastDit && dit_state) {
+                    lastPressed = dit;
+                }
+                if (!lastDah && dah_state) {
+                    lastPressed = dah;
+                }
+                if (curent == -1) {
+                    if (lastPressed == dit && dit_state && dah_state) {
+                        doDit();
+                    } else if (lastPressed == dah && dit_state && dah_state) {
+                        doDah();
+                    } else if (dit_state) {
+                        doDit();
+                    } else if (dah_state) {
+                        doDah();
+                    }
+                }
+                if (to_ms_since_boot(get_absolute_time()) - lastChar > basetime * 7 && !hasSpace && curent == -1) {
+                    print(" ");
+                    if (USBMode[1]) {
+                        sendKey(" ");
+                    }
+                    decode += " ";
+                    if (selected_item == -1) {
+                        nextdraw = 1;
+                    }
+                    hasSpace = true;
+                    if (recordMode) {
+                        recordArr.pop_back();
+                        recordArr.push_back(space);
+                    }
+                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > basetime * ditDahThreshold && curent == -1) {
+                    print(decodeChar(elements));
+                    if (USBMode[1]) {
+                        sendKey(decodeChar(elements));
+                    }
+                    decode += decodeChar(elements);
+                    if (selected_item == -1) {
+                        nextdraw = 1;
+                    }
+                    elements.clear();
+                    if (recordMode && recordArr.size() > 0) {
+                        recordArr.push_back(gap);
+                    }
+                }
+
+                break;
+
             default:
                 break;
             }
         }
+        lastDit = dit_state;
+        lastDah = dah_state;
     }
 }
 
@@ -814,9 +867,9 @@ void saveSettings(bool reset) {
 }
 
 void print(std::string str) {
-    uart_puts(uart0, str.c_str());
-    tud_cdc_n_write(0, (uint8_t const*)str.c_str(), str.length());
-    tud_cdc_n_write_flush(0);
+    //uart_puts(uart0, str.c_str());
+    //tud_cdc_n_write(0, (uint8_t const*)str.c_str(), str.length());
+    //tud_cdc_n_write_flush(0);
 }
 
 void playStr() {
@@ -872,29 +925,61 @@ void tud_cdc_rx_cb(uint8_t itf) {
     char buf[CFG_TUD_CDC_RX_BUFSIZE] = { 0 };
     uint32_t count = tud_cdc_n_read(itf, buf, sizeof(buf));
 
-    for (int i = 0; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
-        buf[i] = std::toupper(buf[i]);
+
+    for (int i = 0; i < 50;i++) {
+        uart_puts(uart0, std::format("{:#x} ", (uint8_t)buf[i]).c_str());
+
     }
-
-    playbackStr += std::string(buf);
-
-    // for (int i = 0; i < 50;i++) {
-    //     uart_puts(uart0, std::format("{}", (uint8_t)buf[i]).c_str());
-    //     uart_puts(uart0, "\n");
-    // }
+    uart_puts(uart0, "\n");
+    uart_puts(uart0, "\n");
     // for (int i = 2; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
     //     buf[i - 2] = buf[i];
     // }
 
     // buf[CFG_TUD_CDC_RX_BUFSIZE - 1] = 0;
     // buf[CFG_TUD_CDC_RX_BUFSIZE - 2] = 0;
-
     // uart_puts(uart0, "\n");
     // uart_puts(uart0, buf);
-    // uart_puts(uart0, "\n");
-    // uart_puts(uart0, "\n");
+
+    if (buf[0] == 0x00 && buf[1] == 0x04 && buf[2] == 0x55) {
+        char buff[1] = { 0x55 };
+        tud_cdc_n_write(0, (void*)buff, 1);
+        tud_cdc_n_write_flush(0);
+        uart_puts(uart0, "\n0x55\n");
+    } else if (buf[0] == 0x00 && buf[1] == 0x02) {
+        char buff[1] = { 0x1F };
+        tud_cdc_n_write(0, (void*)buff, 1);
+        tud_cdc_n_write_flush(0);
+        uart_puts(uart0, "\n0x1F\n");
+    } else if (buf[0] == 0x00 && buf[1] == 0x17 || buf[1] == 0x18) {
+        char buff[1] = { 0xC0 };
+        tud_cdc_n_write(0, (void*)buff, 1);
+        tud_cdc_n_write_flush(0);
+        uart_puts(uart0, "\n0xC0\n");
+    } else if (buf[0] == 0x0F && buf[17] != 0x00) {
+        char buff[1] = { 0x8C };
+        tud_cdc_n_write(0, (void*)buff, 1);
+        tud_cdc_n_write_flush(0);
+        uart_puts(uart0, "\n0x8C\n");
+    } else if (buf[0] == 0x02) {
+        setSpeed(buf[1]);
+        if (selected_item == -1) {
+            drawMain();
+        } else {
+            for (int i = 0; i < optionList.size(); i++) {
+                optionList.at(i).load();
+                drawMenu();
+            }
+        }
+    }
+    for (int i = 0; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
+        buf[i] = std::toupper(buf[i]);
+    }
+
+    playbackStr += std::string(buf);
     // tud_cdc_n_write(0, buf, CFG_TUD_CDC_RX_BUFSIZE);
     // tud_cdc_n_write_flush(0);
-    // tud_cdc_n_write(0, (void*)0x1f, 1);
+    // tud_cdc_n_write(0, (void*)asciichar, 1);
+    // asciichar += 1;
     // tud_cdc_n_write_flush(0);
 }
