@@ -41,7 +41,7 @@ If you want to build it yourself then you can get the parts from <u><b><a href="
   <li><b>Tone</b>: Audio tone for sending in hetrz. (It may not sound exactly right on the built in buzzer compared to a real speaker.)</li>
   <li><b>Mode</b>:</li> <ol type="1">
    <li><b>Iambic A</b>: This is for a morse code paddle and it sends exactly what you are holding once the current element finishes being sent.</li>
-   <li><b>Iambic B</b>: This is for a morse code paddle and it has a memory for what has been pressed so for if you press the dit side during a dah and let go of the paddle then it will send a dit once it finishes the dah.</li>
+   <li><b>Iambic B</b>: This is for a morse code paddle and it has a memory for what has been pressed. For example if the dit side is pressed during a dah and the paddle is relesed then it will send a dit once the dah finishes.</li>
    <li><b>Ultimatic</b>: This is for a morse code paddle and is similar to Iambic A but when holding both sides of the paddle it will continue to key whichever side was pressed most recently.</li>
    <li><b>Stright Key</b>: This can be used with a straight key/bug or it can be used with a paddle to emulate a cootie. It sends only when the key is being pressed.</li>
    <li><b>Bug Emu</b>: This is for using a paddle as a bug. It will automaticaly send dits at the set speed but the dah side will act as a straight key</li>
