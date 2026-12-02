@@ -15,7 +15,7 @@
 
 <br>
 <br>
-The <b>Micro Keyer</b> is a small morse code keyer that can be used as a practice oscillator and computer keyer. It supports Iambic A, Iambic B, Ultimatic, straight key, and bug emulation keying modes. It also supports MIDI keying over USB.
+The <b>Micro Keyer</b> is a small morse code keyer that can be used as a practice oscillator and computer keyer. It supports Iambic A, Iambic B, Ultimatic, straight key, and bug emulation keying modes. It also supports MIDI keying over USB as well as the ability to use it as a USB keyboard.
 <br>
 <br>
 
