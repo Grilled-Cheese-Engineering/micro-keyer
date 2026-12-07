@@ -86,6 +86,11 @@ void playStr();
 
 bool dispbuf[128][64] = { 0 };
 
+bool wk1mode = false;
+bool wk2mode = false;
+bool wk3mode = true;
+
+bool serialDebug = true;
 
 std::string decodeChar(std::vector<int> elements) {
     std::stringstream stream;
@@ -886,7 +891,7 @@ void print(std::string str) {
 
 void playStr() {
     std::vector<int> elements;
-
+    uint32_t timer = to_ms_since_boot(get_absolute_time());
     while (true) {
         elements.clear();
         for (int x = 0; x < strs.size(); x++) {
@@ -897,25 +902,41 @@ void playStr() {
         if (elements.empty()) {
             decode += playbackStr.substr(0, 1);
             print(playbackStr.substr(0, 1));
-            sleep_ms(basetime * 7);
+            while (to_ms_since_boot(get_absolute_time()) - timer < basetime * 7)
+            {
+                continue;
+            }
 
         } else {
             for (int x = 0; x < elements.size(); x++) {
+                key(true);
                 if (elements[x] == dit) {
-                    key(true);
-                    sleep_ms(basetime);
-                    key(false);
-                    sleep_ms(basetime);
-                } else if (elements[x] == dah) {
-                    key(true);
-                    sleep_ms(basetime * 3);
-                    key(false);
-                    sleep_ms(basetime);
-                }
+                    timer = to_ms_since_boot(get_absolute_time());
+                    while (to_ms_since_boot(get_absolute_time()) - timer < basetime)
+                    {
+                        continue;
+                    }
 
+                } else if (elements[x] == dah) {
+
+                    timer = to_ms_since_boot(get_absolute_time());
+                    while (to_ms_since_boot(get_absolute_time()) - timer < basetime * 3)
+                    {
+                        continue;
+                    }
+                }
+                key(false);
+                timer = to_ms_since_boot(get_absolute_time());
+                while (to_ms_since_boot(get_absolute_time()) - timer < basetime)
+                {
+                    continue;
+                }
             }
 
-            sleep_ms(basetime * 3);
+            while (to_ms_since_boot(get_absolute_time()) - timer < basetime * 3)
+            {
+                continue;
+            }
 
             print(playbackStr.substr(0, 1));
             decode += playbackStr.substr(0, 1);
@@ -933,65 +954,110 @@ void playStr() {
     sleep_ms(basetime * 7);
 }
 
+void serialD(std::string str) {
+    if (serialDebug) {
+        uart_puts(uart0, str.c_str());
+    }
+}
+
 void tud_cdc_rx_cb(uint8_t itf) {
     char buf[CFG_TUD_CDC_RX_BUFSIZE] = { 0 };
     uint32_t count = tud_cdc_n_read(itf, buf, sizeof(buf));
 
-
-    for (int i = 0; i < 50;i++) {
-        uart_puts(uart0, std::format("{:#x} ", (uint8_t)buf[i]).c_str());
-
-    }
-    uart_puts(uart0, "\n");
-    uart_puts(uart0, "\n");
-    // for (int i = 2; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
-    //     buf[i - 2] = buf[i];
-    // }
-
-    // buf[CFG_TUD_CDC_RX_BUFSIZE - 1] = 0;
-    // buf[CFG_TUD_CDC_RX_BUFSIZE - 2] = 0;
-    // uart_puts(uart0, "\n");
-    // uart_puts(uart0, buf);
-
-    if (buf[0] == 0x00 && buf[1] == 0x04 && buf[2] == 0x55) {
-        char buff[1] = { 0x55 };
-        tud_cdc_n_write(0, (void*)buff, 1);
-        tud_cdc_n_write_flush(0);
-        uart_puts(uart0, "\n0x55\n");
-    } else if (buf[0] == 0x00 && buf[1] == 0x02) {
-        char buff[1] = { 0x1F };
-        tud_cdc_n_write(0, (void*)buff, 1);
-        tud_cdc_n_write_flush(0);
-        uart_puts(uart0, "\n0x1F\n");
-    } else if (buf[0] == 0x00 && buf[1] == 0x17 || buf[1] == 0x18) {
-        char buff[1] = { 0xC0 };
-        tud_cdc_n_write(0, (void*)buff, 1);
-        tud_cdc_n_write_flush(0);
-        uart_puts(uart0, "\n0xC0\n");
-    } else if (buf[0] == 0x0F && buf[17] != 0x00) {
-        char buff[1] = { 0x8C };
-        tud_cdc_n_write(0, (void*)buff, 1);
-        tud_cdc_n_write_flush(0);
-        uart_puts(uart0, "\n0x8C\n");
-    } else if (buf[0] == 0x02) {
-        setSpeed(buf[1]);
-        if (selected_item == -1) {
-            drawMain();
-        } else {
-            for (int i = 0; i < optionList.size(); i++) {
-                optionList.at(i).load();
-                drawMenu();
-            }
+    if (serialDebug) {
+        for (int i = 0; i < 50;i++) {
+            serialD(std::format("{:#x} ", (uint8_t)buf[i]));
         }
     }
-    for (int i = 0; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
-        buf[i] = std::toupper(buf[i]);
+    serialD("\n\n");
+    char buff[256] = { 0 };
+    switch (buf[0]) {
+    case 0:
+        switch (buf[1]) {
+        case 1:
+            watchdog_reboot(0, 0, 0);
+            break;
+        case 2:
+            buff[0] = { 0x1F };
+            tud_cdc_n_write(0, (void*)buff, 1);
+            tud_cdc_n_write_flush(0);
+            serialD(std::format("\n{:#x}\n", buff[0]));
+            break;
+        case 4:
+            buff[0] = { buf[2] };
+            tud_cdc_n_write(0, (void*)buff, 1);
+            tud_cdc_n_write_flush(0);
+            serialD(std::format("\n{:#x}\n", buff[0]));
+            break;
+        case 9:
+            buff[0] = { 0x1F };
+            tud_cdc_n_write(0, (void*)buff, 1);
+            tud_cdc_n_write_flush(0);
+            serialD(std::format("\n{:#x}\n", buff[0]));
+            break;
+        case 16:
+            drawFlashMode();
+            reset_usb_boot(0, 0);
+            break;
+        default:
+            buff[0] = { 0x0 };
+            tud_cdc_n_write(0, (void*)buff, 1);
+            tud_cdc_n_write_flush(0);
+            serialD(std::format("\n{:#x}\n", buff[0]));
+            break;
+        }
+        break;
+    case 1:
+        if (wk3mode) {
+            setTone(buf[1]);
+        } else {
+            if (buf[1] <= 10) setTone(tones[buf[1]]);
+        }
+        break;
+    case 2:
+        setSpeed(buf[1]);
+    default:
+        for (int i = 0; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
+            buf[i] = std::toupper(buf[i]);
+            if (buf[i] == 0x00) {
+                break;
+            }
+        }
+        playbackStr += std::string(buf);
     }
 
-    playbackStr += std::string(buf);
-    // tud_cdc_n_write(0, buf, CFG_TUD_CDC_RX_BUFSIZE);
-    // tud_cdc_n_write_flush(0);
-    // tud_cdc_n_write(0, (void*)asciichar, 1);
-    // asciichar += 1;
-    // tud_cdc_n_write_flush(0);
+    //     char buff[1] = { 0x8C };
+    //     tud_cdc_n_write(0, (void*)buff, 1);
+    //     tud_cdc_n_write_flush(0);
+    //     uart_puts(uart0, "\n0x8C\n");
+    // }
+    // } else if (buf[0] == 0x00 && buf[1] == 0x17 || buf[1] == 0x18) {
+    //     char buff[1] = { 0xC0 };
+    //     tud_cdc_n_write(0, (void*)buff, 1);
+    //     tud_cdc_n_write_flush(0);
+    //     uart_puts(uart0, "\n0xC0\n");
+    // } else if (buf[0] == 0x0F && buf[17] != 0x00) {
+    //         char buff[1] = { 0x8C };
+    //         tud_cdc_n_write(0, (void*)buff, 1);
+    //         tud_cdc_n_write_flush(0);
+    //         uart_puts(uart0, "\n0x8C\n");
+    //     } else if (buf[0] == 0x02) {
+    //         setSpeed(buf[1]);
+    //         if (selected_item == -1) {
+    //             drawMain();
+    //         } else {
+    //             for (int i = 0; i < optionList.size(); i++) {
+    //                 optionList.at(i).load();
+    //                 drawMenu();
+    //             }
+    //         }
+    //     }
+
+
+// tud_cdc_n_write(0, buf, CFG_TUD_CDC_RX_BUFSIZE);
+// tud_cdc_n_write_flush(0);
+// tud_cdc_n_write(0, (void*)asciichar, 1);
+// asciichar += 1;
+// tud_cdc_n_write_flush(0);
+
 }

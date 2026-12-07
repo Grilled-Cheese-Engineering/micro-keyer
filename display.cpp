@@ -35,7 +35,11 @@ void drawMain() {
     ssd1306_draw_inverted_square(&disp, 0, 0, 129, 10);
 
     std::string arr[] = { "", "", "", "", "" };
-    uart_puts(uart0, std::format("{} {}\n", decode.length(), decode.length() / 22).c_str());
+    //uart_puts(uart0, std::format("{} {}\n", decode.length(), decode.length() / 22).c_str());
+
+    if (decode.length() > 105) {
+        decode = decode.substr(decode.length() - 85, 85);
+    }
 
     if (decode.length() <= 21) {
         arr[0] = decode;
@@ -52,13 +56,6 @@ void drawMain() {
         arr[2] = decode.substr(42, 21);
         arr[3] = decode.substr(63, 21);
     } else if (decode.length() <= 105) {
-        arr[0] = decode.substr(0, 21);
-        arr[1] = decode.substr(21, 21);
-        arr[2] = decode.substr(42, 21);
-        arr[3] = decode.substr(63, 21);
-        arr[4] = decode.substr(84, 21);
-    } else {
-        decode = decode.substr(decode.length() - 105, 105);
         arr[0] = decode.substr(0, 21);
         arr[1] = decode.substr(21, 21);
         arr[2] = decode.substr(42, 21);

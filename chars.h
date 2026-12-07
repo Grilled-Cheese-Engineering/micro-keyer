@@ -41,6 +41,8 @@ inline int defDumbMIDI = 0;
 inline int defReverse = 0;
 inline int defWeight = 50;
 
+inline int tones[] = { 4000,2000,1333,1000,800,666,571,500,444,400 };
+
 inline std::string sp = " ";
 inline std::vector<std::vector<int>> chars = {
     { dit, dah },                     // A
