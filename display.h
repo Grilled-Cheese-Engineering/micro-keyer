@@ -24,7 +24,7 @@ extern "C" {
 #include "pico/multicore.h"
 #include "git_version.h"
 #include "chars.h"
-
+#include "pico/critical_section.h"
 
 
 extern ssd1306_t disp;
@@ -36,8 +36,11 @@ extern bool USBMode[3];
 extern int keyerMode;
 extern bool reverse;
 extern bool dumbMIDI;
-
+extern int weight;
+extern bool radio;
 extern int highScore;
+extern int speedMin;
+extern int speedMax;
 
 extern int selected_item;
 extern int clicked_item;
@@ -52,9 +55,12 @@ extern int nextdraw;
 
 extern std::string decode;
 
-void setSpeed(int x, bool reset = true);
-void setTone(int x, bool reset = true);
-void setKeyerMode(int x, bool reset = true);
+extern void (*running)();
+
+void setSpeed(int x);
+void setTone(int x);
+void setKeyerMode(int x);
+void setWeight(int x);
 
 void drawMain();
 void drawMenu();
@@ -64,6 +70,8 @@ void reset(bool screen);
 void loadSettings();
 void saveSettings(bool reset = true);
 void print(std::string str);
+
+
 
 void game();
 
@@ -82,6 +90,9 @@ typedef struct __attribute__((aligned(FLASH_PAGE_SIZE))) {
     bool reverse;
     int highScore;
     int weight;
+    bool radio;
+    int speedMin;
+    int speedMax;
 } settings;
 
 extern settings options;

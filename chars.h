@@ -40,6 +40,9 @@ inline int defUSBMode2 = 1;
 inline int defDumbMIDI = 0;
 inline int defReverse = 0;
 inline int defWeight = 50;
+inline bool defRadio = true;
+inline int defSpeedMin = 5;
+inline int defSpeedMax = 90;
 
 inline int tones[] = { 4000,2000,1333,1000,800,666,571,500,444,400 };
 

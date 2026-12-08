@@ -68,6 +68,8 @@ target_link_libraries(micro-keyer
         tinyusb_device
         pico_multicore
         git_version 
+        pico_stdlib
+        pico_sync
         )
 
 

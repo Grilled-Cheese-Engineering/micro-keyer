@@ -12,6 +12,8 @@
 
 #include "usb_descriptors.h"
 
+critical_section_t hw_cs;
+alarm_pool_t* alarmPool = nullptr;
 
 std::optional<Encoder> rot = std::nullopt;
 void gpio_callback(uint gpio, uint32_t events);
@@ -33,6 +35,7 @@ int speed;
 int tone;
 int mute;
 
+
 int level;
 int currentLevel = 0;
 int basetime;
@@ -40,6 +43,7 @@ int weight;
 
 int keyerMode;
 bool USBMode[3];
+bool radio;
 
 bool dumbMIDI;
 
@@ -89,8 +93,14 @@ bool dispbuf[128][64] = { 0 };
 bool wk1mode = false;
 bool wk2mode = false;
 bool wk3mode = true;
+int speedMin;
+int speedMax;
 
 bool serialDebug = true;
+
+bool pause = false;
+
+int lastKeyMode;
 
 std::string decodeChar(std::vector<int> elements) {
     std::stringstream stream;
@@ -128,10 +138,15 @@ void sendKey(std::string s) {
 }
 
 void key(bool x) {
+    critical_section_enter_blocking(&hw_cs);
     if (x) {
         currentLevel = level;
-        pwm_set_gpio_level(pwm_pin, level);
-        gpio_pull_up(radio_pin);
+        if (!mute) {
+            pwm_set_gpio_level(pwm_pin, level);
+        }
+        if (radio) {
+            gpio_pull_up(radio_pin);
+        }
         if (USBMode[2] && !dumbMIDI) {
             msg[0] = 0x09; // Note On - Channel 1
             msg[1] = 0x90; // Note Number
@@ -142,7 +157,10 @@ void key(bool x) {
     } else {
         currentLevel = 0;
         pwm_set_gpio_level(pwm_pin, 0);
-        gpio_pull_down(radio_pin);
+
+        if (radio) {
+            gpio_pull_down(radio_pin);
+        }
         if (USBMode[2] && !dumbMIDI) {
             msg[0] = 0x08; // Note On - Channel 1
             msg[1] = 0x80; // Note Number
@@ -151,9 +169,7 @@ void key(bool x) {
             tud_midi_n_stream_write(0, 0, msg, 4);
         }
     }
-    if (USBMode[2]) {
-        tud_task();
-    }
+    critical_section_exit(&hw_cs);
 }
 
 int64_t coolDown(alarm_id_t id, void* user_data) {
@@ -173,52 +189,54 @@ int64_t turnOff(alarm_id_t id, void* user_data) {
     return 0;
 }
 
-void doDit() {
+void doDit(int t, int w) {
     key(true);
-    add_alarm_in_ms((uint32_t)(((weight) / 50.0f) * (basetime * 1)), *turnOff, (void*)&dit, false);
-    add_alarm_in_ms(basetime * 2, *coolDown, (void*)&dit, false);
+    alarm_pool_add_alarm_in_ms(alarmPool, (uint32_t)(((w) / 50.0f) * (t)), *turnOff, (void*)&dit, false);
+    alarm_pool_add_alarm_in_ms(alarmPool, t * 2, *coolDown, (void*)&dit, false);
     hasSpace = false;
     curent = dit;
     last = dit;
 }
 
-void doDah() {
+void doDah(int t, int w) {
     key(true);
-    add_alarm_in_ms((uint32_t)(((weight) / 50.0f) * (basetime * 3)), *turnOff, (void*)&dah, false);
-    add_alarm_in_ms(basetime * 4, *coolDown, (void*)&dah, false);
+    alarm_pool_add_alarm_in_ms(alarmPool, (uint32_t)(((w) / 50.0f) * (t * 3)), *turnOff, (void*)&dah, false);
+    alarm_pool_add_alarm_in_ms(alarmPool, t * 4, *coolDown, (void*)&dah, false);
     hasSpace = false;
     curent = dah;
     last = dah;
 }
 
 int main() {
+    critical_section_init(&hw_cs);
     stdio_init_all();
+    board_init();
+    tusb_init();
     adc_init();
     loadSettings();
     uart_init(uart0, 115200);
     gpio_set_function(uart_tx_pin, GPIO_FUNC_UART);
     gpio_set_function(uart_rx_pin, GPIO_FUNC_UART);
 
+    if (tone <= 0) {
+        tone = defTone;
+        saveSettings();
+
+    }
+
     gpio_set_function(pwm_pin, GPIO_FUNC_PWM);
     uint slice_num = pwm_gpio_to_slice_num(pwm_pin);
     pwm_config config = pwm_get_default_config();
     pwm_config_set_clkdiv_int_frac(&config, 125, 0);
-    pwm_config_set_wrap(&config, (125000000 / 125) / (tone * !mute));
+    pwm_config_set_wrap(&config, (125000000 / 125) / tone);
     pwm_init(slice_num, &config, true);
-    key(true);
-    sleep_ms(100);
-    key(false);
-
-    board_init();
-    tusb_init();
-
-    if (USBMode[1]) {
-        const tusb_rhport_init_t rh_init = {
-            .role = TUSB_ROLE_DEVICE,
-            .speed = TUD_OPT_HIGH_SPEED ? TUSB_SPEED_HIGH : TUSB_SPEED_FULL
-        };
-        TU_ASSERT(tud_rhport_init(BOARD_TUD_RHPORT, &rh_init));
+    if (!mute) {
+        pwm_set_gpio_level(pwm_pin, level);
+        sleep_ms(100);
     }
+    pwm_set_gpio_level(pwm_pin, 0);
+
+
 
     adc_gpio_init(batt_adc_pin);
     adc_select_input(3);
@@ -271,7 +289,7 @@ int main() {
         [](MenuOption& self) {clicked_item = -1; selected_item = -1; drawMain();}
     ));
 
-    optionList.push_back(MenuOption("Speed", "{} WPM", speed, defSpeed, 100, 0,
+    optionList.push_back(MenuOption("Speed", "{} WPM", speed, defSpeed, speedMax, speedMin,
         [](MenuOption& self) {self.value += 1; setSpeed(self.value);},
         [](MenuOption& self) {if (self.value > 1) { self.value -= 1; setSpeed(self.value); }},
         [](MenuOption& self) {setSpeed(self.value);},
@@ -279,7 +297,7 @@ int main() {
     ));
 
 
-    optionList.push_back(MenuOption("Tone", "{} Hz", tone, defTone, 1000, 0,
+    optionList.push_back(MenuOption("Tone", "{} Hz", tone, defTone, 4000, 0,
         [](MenuOption& self) {self.value += 10; setTone(self.value);},
         [](MenuOption& self) {if (self.value > 10) { self.value -= 10; setTone(self.value); }},
         [](MenuOption& self) {setTone(self.value);},
@@ -301,12 +319,17 @@ int main() {
         [](MenuOption& self) {self.value = reverse;}
     ));
 
-    optionList.push_back(MenuOption("Weight", "{}", weight, defWeight, 100, 0,
-        [](MenuOption& self) {if (self.value < self.maxValue) { self.value++; weight = self.value; setSpeed(speed); }},
-        [](MenuOption& self) {if (self.value > self.minValue) { self.value--; weight = self.value; setSpeed(speed); }},
-        [](MenuOption& self) {weight = self.value; setSpeed(speed);},
+    optionList.push_back(MenuOption("Weight", "{}", weight, defWeight, 90, 10,
+        [](MenuOption& self) {if (self.value < self.maxValue) { self.value++; setWeight(self.value); }},
+        [](MenuOption& self) {if (self.value > self.minValue) { self.value--; setWeight(self.value); }},
+        [](MenuOption& self) {setWeight(self.value);},
         [](MenuOption& self) {self.value = weight;}
 
+    ));
+
+    optionList.push_back(MenuOption("Radio", radio, defRadio,
+        [](MenuOption& self) {self.value = !self.value; radio = self.value; setTone(tone);},
+        [](MenuOption& self) {self.value = radio;}
     ));
 
     optionList.push_back(MenuOption("Mute", mute, defMute,
@@ -479,11 +502,36 @@ int main() {
 }
 
 void keyer() {
+    flash_safe_execute_core_init();
+    alarmPool = alarm_pool_create_with_unused_hardware_alarm(16);
+    pwm_set_gpio_level(pwm_pin, 0);
     last = -1;
     curent = -1;
     next = -1;
     lastPressed = -1;
+    int bTime = basetime;
+    int bWeight = weight;
+    lastKeyMode = keyerMode;
     while (true) {
+
+        if (keyerMode != lastKeyMode) {
+            pwm_set_gpio_level(pwm_pin, 0);
+            last = -1;
+            curent = -1;
+            next = -1;
+            lastPressed = -1;
+            lastKeyMode = keyerMode;
+            alarm_pool_destroy(alarmPool);
+            alarmPool = alarm_pool_create_with_unused_hardware_alarm(16);
+
+        }
+
+        while (pause)
+        {
+            continue;
+        }
+        bTime = basetime;
+        bWeight = weight;
 
         dit_state = !gpio_get(dit_pin);
         dah_state = !gpio_get(dah_pin);
@@ -521,10 +569,6 @@ void keyer() {
         } else {
             switch (keyerMode) {
             case 3:
-                if (curent == -1 && !dit_state && !dah_state && currentLevel != 0) {
-                    currentLevel = 0;
-                    pwm_set_gpio_level(pwm_pin, 0);
-                }
                 if (curent != 1 && (dit_state || dah_state)) {
                     key(true);
                     straightChar = to_ms_since_boot(get_absolute_time());
@@ -533,9 +577,9 @@ void keyer() {
                 } else if (curent == 1 && !dit_state && !dah_state && to_ms_since_boot(get_absolute_time()) - straightChar > 20) {
                     key(false);
                     print(std::format("\n{}", (to_ms_since_boot(get_absolute_time()) - straightChar)));
-                    if (to_ms_since_boot(get_absolute_time()) - straightChar > basetime * minDit && to_ms_since_boot(get_absolute_time()) - straightChar < basetime * ditDahThreshold) {
+                    if (to_ms_since_boot(get_absolute_time()) - straightChar > bTime * minDit && to_ms_since_boot(get_absolute_time()) - straightChar < bTime * ditDahThreshold) {
                         elements.push_back(dit);
-                    } else if (to_ms_since_boot(get_absolute_time()) - straightChar > basetime * ditDahThreshold && to_ms_since_boot(get_absolute_time()) - straightChar < basetime * maxDah) {
+                    } else if (to_ms_since_boot(get_absolute_time()) - straightChar > bTime * ditDahThreshold && to_ms_since_boot(get_absolute_time()) - straightChar < bTime * maxDah) {
                         elements.push_back(dah);
                     }
                     curent = -1;
@@ -543,7 +587,7 @@ void keyer() {
 
                 }
 
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > basetime * 7 && !hasSpace && curent == -1) {
+                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
                     print(" ");
                     if (USBMode[1]) {
                         sendKey(" ");
@@ -557,7 +601,7 @@ void keyer() {
                         recordArr.pop_back();
                         recordArr.push_back(space);
                     }
-                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > basetime * ditDahThreshold && curent == -1) {
+                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
                     print("\n" + decodeChar(elements));
                     if (USBMode[1]) {
                         sendKey(decodeChar(elements));
@@ -579,7 +623,7 @@ void keyer() {
                     pwm_set_gpio_level(pwm_pin, 0);
                 }
                 if (curent == -1 && dit_state) {
-                    doDit();
+                    doDit(bTime, bWeight);
                 }
                 if (dah_state && curent == -1) {
                     key(true);
@@ -592,9 +636,9 @@ void keyer() {
                 } else if (!dah_state && (curent == dah || curent == 3)) {
                     if (to_ms_since_boot(get_absolute_time()) - straightChar > 5) {
                         key(false);
-                        if (to_ms_since_boot(get_absolute_time()) - straightChar > basetime * minDit && to_ms_since_boot(get_absolute_time()) - straightChar < basetime * ditDahThreshold) {
+                        if (to_ms_since_boot(get_absolute_time()) - straightChar > bTime * minDit && to_ms_since_boot(get_absolute_time()) - straightChar < bTime * ditDahThreshold) {
                             elements.push_back(dit);
-                        } else if (to_ms_since_boot(get_absolute_time()) - straightChar > basetime * ditDahThreshold && to_ms_since_boot(get_absolute_time()) - straightChar < basetime * maxDah) {
+                        } else if (to_ms_since_boot(get_absolute_time()) - straightChar > bTime * ditDahThreshold && to_ms_since_boot(get_absolute_time()) - straightChar < bTime * maxDah) {
                             elements.push_back(dah);
                         }
                         curent = -1;
@@ -602,7 +646,7 @@ void keyer() {
                     }
                 }
 
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > basetime * 7 && !hasSpace && curent == -1) {
+                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
                     print(" ");
                     if (USBMode[1]) {
                         sendKey(" ");
@@ -616,7 +660,7 @@ void keyer() {
                         recordArr.pop_back();
                         recordArr.push_back(space);
                     }
-                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > basetime * ditDahThreshold && curent == -1) {
+                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
                     print("\n" + decodeChar(elements));
                     if (USBMode[1]) {
                         sendKey(decodeChar(elements));
@@ -646,22 +690,22 @@ void keyer() {
 
                 if (curent == -1) {
                     if (next == dit) {
-                        doDit();
+                        doDit(bTime, bWeight);
                         next = -1;
                     } else if (next == dah) {
-                        doDah();
+                        doDah(bTime, bWeight);
                         next = -1;
                     } else if (next == 3) {
                         if (last == dit) {
-                            doDah();
+                            doDah(bTime, bWeight);
                         } else if (last == dah) {
-                            doDit();
+                            doDit(bTime, bWeight);
                         }
                         next = -1;
                     }
                 }
 
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > basetime * 7 && !hasSpace && curent == -1) {
+                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
                     print(" ");
                     if (USBMode[1]) {
                         sendKey(" ");
@@ -675,7 +719,7 @@ void keyer() {
                         recordArr.pop_back();
                         recordArr.push_back(space);
                     }
-                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > basetime * ditDahThreshold && curent == -1) {
+                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
                     print(decodeChar(elements));
                     if (USBMode[1]) {
                         sendKey(decodeChar(elements));
@@ -694,16 +738,16 @@ void keyer() {
             case 0:
                 if (curent == -1) {
                     if (last == dit && dit_state && dah_state) {
-                        doDit();
+                        doDit(bTime, bWeight);
                     } else if (last == dah && dit_state && dah_state) {
-                        doDah();
+                        doDah(bTime, bWeight);
                     } else if (dit_state) {
-                        doDit();
+                        doDit(bTime, bWeight);
                     } else if (dah_state) {
-                        doDah();
+                        doDah(bTime, bWeight);
                     }
                 }
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > basetime * 7 && !hasSpace && curent == -1) {
+                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
                     print(" ");
                     if (USBMode[1]) {
                         sendKey(" ");
@@ -717,7 +761,7 @@ void keyer() {
                         recordArr.pop_back();
                         recordArr.push_back(space);
                     }
-                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > basetime * ditDahThreshold && curent == -1) {
+                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
                     print(decodeChar(elements));
                     if (USBMode[1]) {
                         sendKey(decodeChar(elements));
@@ -742,16 +786,16 @@ void keyer() {
                 }
                 if (curent == -1) {
                     if (lastPressed == dit && dit_state && dah_state) {
-                        doDit();
+                        doDit(bTime, bWeight);
                     } else if (lastPressed == dah && dit_state && dah_state) {
-                        doDah();
+                        doDah(bTime, bWeight);
                     } else if (dit_state) {
-                        doDit();
+                        doDit(bTime, bWeight);
                     } else if (dah_state) {
-                        doDah();
+                        doDah(bTime, bWeight);
                     }
                 }
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > basetime * 7 && !hasSpace && curent == -1) {
+                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
                     print(" ");
                     if (USBMode[1]) {
                         sendKey(" ");
@@ -765,7 +809,7 @@ void keyer() {
                         recordArr.pop_back();
                         recordArr.push_back(space);
                     }
-                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > basetime * ditDahThreshold && curent == -1) {
+                } else if (elements.size() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
                     print(decodeChar(elements));
                     if (USBMode[1]) {
                         sendKey(decodeChar(elements));
@@ -796,36 +840,50 @@ void gpio_callback(uint gpio, uint32_t events) {
 }
 
 
-void setSpeed(int x, bool reset) {
+void setSpeed(int x) {
     if (x > 0) {
-        if (reset)multicore_reset_core1();
         speed = x;
+        if (speed < speedMin) {
+            speed = speedMin;
+        } else if (speed > speedMax) {
+            speed = speedMax;
+        }
         basetime = 1200 / speed;
         print(std::format("change speed {}\n", speed));
         saveSettings(false);
-        if (reset)multicore_launch_core1(keyer);
     }
 
 }
 
-void setTone(int x, bool reset) {
+void setTone(int x) {
+    critical_section_enter_blocking(&hw_cs);
     if (x > 0) {
-        if (reset) multicore_reset_core1();
         tone = x;
-        level = ((125000000 / 125) / (tone * !mute)) / 2;
-        pwm_set_wrap(pwm_gpio_to_slice_num(pwm_pin), (125000000 / 125) / (tone * !mute));
+        level = ((125000000 / 125) / (tone)) / 2;
+        pwm_set_wrap(pwm_gpio_to_slice_num(pwm_pin), (125000000 / 125) / (tone));
+        if (currentLevel != 0) {
+            pwm_set_gpio_level(pwm_pin, level);
+
+        } else {
+            pwm_set_gpio_level(pwm_pin, 0);
+        }
         saveSettings(false);
-        if (reset)multicore_launch_core1(keyer);
+
+    }
+    critical_section_exit(&hw_cs);
+}
+
+void setWeight(int x) {
+    if (x > 0) {
+        weight = x;
 
     }
 }
 
-void setKeyerMode(int x, bool reset) {
+void setKeyerMode(int x) {
     if (x > -1) {
-        if (reset) multicore_reset_core1();
         keyerMode = x;
         saveSettings(false);
-        if (reset) multicore_launch_core1(keyer);
     }
 }
 
@@ -856,6 +914,9 @@ void loadSettings() {
         reverse = defReverse;
         highScore = 0;
         weight = defWeight;
+        radio = defRadio;
+        speedMin = defSpeedMin;
+        speedMax = defSpeedMax;
     } else {
         speed = opts->speed;
         tone = opts->tone;
@@ -868,19 +929,27 @@ void loadSettings() {
         reverse = opts->reverse;
         highScore = opts->highScore;
         weight = opts->weight;
+        radio = opts->radio;
+        // speedMin = opts->speedMin;
+        // speedMax = opts->speedMax;
+        speedMin = defSpeedMin;
+        speedMax = defSpeedMax;
     }
-    setTone(tone, false);
-    setSpeed(speed, false);
+    setTone(tone);
+    setSpeed(speed);
 }
 
-void saveSettings(bool reset) {
-    if (reset)multicore_reset_core1();
-    options = { speed, tone, mute, keyerMode,{ USBMode[0],USBMode[1],USBMode[2] },dumbMIDI,reverse, highScore, weight };
-    uint32_t ints = save_and_disable_interrupts();
+static void safeSave(void* param) {
+    const settings* opts_ptr = (const settings*)param;
     flash_range_erase(FLASH_TARGET_OFFSET, FLASH_SECTOR_SIZE);
-    flash_range_program(FLASH_TARGET_OFFSET, (const uint8_t*)&options, FLASH_PAGE_SIZE);
-    restore_interrupts(ints);
-    if (reset)multicore_launch_core1(keyer);
+    flash_range_program(FLASH_TARGET_OFFSET, (const uint8_t*)opts_ptr, FLASH_PAGE_SIZE);
+}
+
+
+void saveSettings(bool reset) {
+    options = { speed, tone, mute, keyerMode,{ USBMode[0],USBMode[1],USBMode[2] },dumbMIDI,reverse, highScore, weight,radio,speedMin, speedMax };
+    int rc = flash_safe_execute(safeSave, &options, UINT32_MAX);
+    hard_assert(rc == PICO_OK);
 }
 
 void print(std::string str) {
@@ -971,6 +1040,7 @@ void tud_cdc_rx_cb(uint8_t itf) {
     }
     serialD("\n\n");
     char buff[256] = { 0 };
+    uint8_t knobthing;
     switch (buf[0]) {
     case 0:
         switch (buf[1]) {
@@ -1016,6 +1086,35 @@ void tud_cdc_rx_cb(uint8_t itf) {
         break;
     case 2:
         setSpeed(buf[1]);
+        break;
+    case 3:
+        setWeight(buf[1]);
+        break;
+    case 5:
+        speedMin = buf[1];
+        speedMax = speedMin + buf[2];
+        setSpeed(speed);
+        break;
+    case 6:
+        pause = buf[1];
+        setSpeed(speed);
+        key(false);
+        break;
+    case 7:
+        knobthing = (speed - speedMin / speedMax) * 31;
+        knobthing = ((knobthing << 2) >> 2) + 128;
+        buff[0] = { knobthing };
+        tud_cdc_n_write(0, (void*)buff, 1);
+        tud_cdc_n_write_flush(0);
+        serialD(std::format("\n{:#x}\n", buff[0]));
+        break;
+    case 8:
+        if (playbackStr.size() > 0) {
+            playbackStr.substr(0, playbackStr.size() - 1);
+        }
+        break;
+    case 10:
+        break;
     default:
         for (int i = 0; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
             buf[i] = std::toupper(buf[i]);
@@ -1024,6 +1123,7 @@ void tud_cdc_rx_cb(uint8_t itf) {
             }
         }
         playbackStr += std::string(buf);
+        break;
     }
 
     //     char buff[1] = { 0x8C };
