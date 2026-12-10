@@ -53,6 +53,8 @@ extern float maxDah;
 
 extern int nextdraw;
 
+extern critical_section_t decode_cs;
+
 extern std::string decode;
 
 extern void (*running)();
@@ -68,7 +70,7 @@ void drawFlashMode();
 void drawInfo();
 void reset(bool screen);
 void loadSettings();
-void saveSettings(bool reset = true);
+void saveSettings();
 void print(std::string str);
 
 

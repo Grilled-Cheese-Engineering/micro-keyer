@@ -36,9 +36,11 @@ void drawMain() {
 
     std::string arr[] = { "", "", "", "", "" };
     //uart_puts(uart0, std::format("{} {}\n", decode.length(), decode.length() / 22).c_str());
+    critical_section_enter_blocking(&decode_cs);
 
     if (decode.length() > 105) {
         decode = decode.substr(decode.length() - 85, 85);
+
     }
 
     if (decode.length() <= 21) {
@@ -62,6 +64,7 @@ void drawMain() {
         arr[3] = decode.substr(63, 21);
         arr[4] = decode.substr(84, 21);
     }
+    critical_section_exit(&decode_cs);
 
 
     ssd1306_draw_string_with_font(&disp, 0, 2 + (10 * 1), 1, font_8x5, arr[0].c_str());

@@ -105,7 +105,7 @@ void game() {
             if (score > highScore) {
                 highScore = score;
 
-                saveSettings(false);
+                saveSettings();
             }
             ssd1306_draw_string_with_font(&disp, (128 - (10 * 8)) / 2, (64 - (16)) / 2, 2, font_8x5, std::format("YOU LOSE", score).c_str());
             if (!lock && (!gpio_get(rot_sw) || !gpio_get(dit_pin) || !gpio_get(dah_pin))) {
