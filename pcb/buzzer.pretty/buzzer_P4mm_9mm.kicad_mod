@@ -7,7 +7,7 @@
 		(at 1.146875 -0.025 0)
 		(unlocked yes)
 		(layer "F.SilkS")
-		(uuid "cc926e75-127a-4a32-a161-f03641723d21")
+		(uuid "dd6f9c3f-d1ca-47b4-9f0e-a4eea73ceb22")
 		(effects
 			(font
 				(size 1 1)
@@ -19,7 +19,7 @@
 		(at 1.146875 -0.025 0)
 		(unlocked yes)
 		(layer "F.Fab")
-		(uuid "76c8bb2f-e823-40df-8f40-6bb8437ba0f0")
+		(uuid "f835d6f3-3cc7-480e-b60a-460bca35e60b")
 		(effects
 			(font
 				(size 1 1)
@@ -32,7 +32,7 @@
 		(unlocked yes)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "c7941b03-bb25-4ad8-a121-d342aeb971f9")
+		(uuid "efaa63eb-be93-4c7f-bbf1-e4cd3bd938e3")
 		(effects
 			(font
 				(size 1 1)
@@ -45,7 +45,7 @@
 		(unlocked yes)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "b143af9e-937a-4673-92e6-dcad30f0ebfe")
+		(uuid "95b683ce-46c2-4a18-92c4-a27532fb65fb")
 		(effects
 			(font
 				(size 1 1)
@@ -63,7 +63,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "9633831f-d78f-4bc8-84e4-5b605c364e67")
+		(uuid "b67c34f5-f5fb-4195-b063-37b89703e387")
 	)
 	(fp_line
 		(start 0.746875 -2.275)
@@ -73,7 +73,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "cb553056-6b9b-4017-845b-c69f55c0309d")
+		(uuid "51bf50a1-79c4-4933-a992-e4116484a1dc")
 	)
 	(fp_line
 		(start 0.746875 -1.025)
@@ -83,7 +83,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "cf00a1ba-fb09-409b-b82b-3f15bdd81e7f")
+		(uuid "391258d2-3264-4cbb-8442-7d0d603ccf74")
 	)
 	(fp_line
 		(start 0.746875 -1.025)
@@ -93,7 +93,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "c3607a3c-9025-487e-a0f1-4ceaff4df34d")
+		(uuid "73394a87-5446-414d-9b10-dccd9f2eef94")
 	)
 	(fp_line
 		(start 1.496875 1.725)
@@ -103,7 +103,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "0c4b340a-ef21-49c1-a046-f732c2bdfd7f")
+		(uuid "95b61230-f3a2-4bcf-807b-b3c45c46e7f1")
 	)
 	(fp_line
 		(start 1.746875 0.725)
@@ -113,7 +113,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "f7dcafe9-4991-425a-9fec-1dc0d5680512")
+		(uuid "5886de16-ed4b-489f-a8e3-7759a3e12bdf")
 	)
 	(fp_line
 		(start 2.496875 0.725)
@@ -123,7 +123,7 @@
 			(type default)
 		)
 		(layer "F.SilkS")
-		(uuid "141cf55b-5d8c-4d0c-8ba4-82e385bd37cc")
+		(uuid "bab65a0b-100b-45a1-945f-87d8c60b0639")
 	)
 	(fp_circle
 		(center -1.25 0)
@@ -134,7 +134,7 @@
 		)
 		(fill no)
 		(layer "F.SilkS")
-		(uuid "cd9255ac-81b7-410b-be7f-9c0ad7e83039")
+		(uuid "1ea44353-ddf9-4e8a-85a9-1c81afa67688")
 	)
 	(fp_circle
 		(center 0 0)
@@ -145,13 +145,13 @@
 		)
 		(fill no)
 		(layer "F.SilkS")
-		(uuid "912235a6-1e86-48ad-a682-a50f1cef875b")
+		(uuid "bf998321-0f90-44da-a85b-8b9f93ad042d")
 	)
 	(fp_text user "6.5mm"
 		(at -3.503125 2.725 0)
 		(unlocked yes)
 		(layer "F.SilkS")
-		(uuid "46dbbbb9-52f1-46c3-ba71-ccdaf91246c9")
+		(uuid "c1bf9e9f-a1a5-4db1-b30d-6848722fc044")
 		(effects
 			(font
 				(size 1 1)
@@ -164,7 +164,7 @@
 		(at -2.003125 -2.525 0)
 		(unlocked yes)
 		(layer "F.SilkS")
-		(uuid "a8d15095-e070-4bc0-98dc-ce63ad471bf8")
+		(uuid "56612845-911d-4ade-a2d6-b25f51684344")
 		(effects
 			(font
 				(size 1 1)
@@ -177,7 +177,7 @@
 		(at 0.746875 -0.025 0)
 		(unlocked yes)
 		(layer "F.Fab")
-		(uuid "8a5bcffc-3761-4504-a4dc-eeefa454ac93")
+		(uuid "094548a7-ad58-472e-ac66-c10e90fe304c")
 		(effects
 			(font
 				(size 1 1)
@@ -188,29 +188,31 @@
 	(pad "1" thru_hole roundrect
 		(at -3.25 0)
 		(size 1.8 1.8)
-		(drill 0.8)
+		(drill 1)
 		(layers "*.Cu" "*.Mask")
 		(remove_unused_layers no)
 		(roundrect_rratio 0.5)
-		(uuid "f6555e89-1009-4308-b5e8-3f491873c146")
+		(uuid "26b88b6d-e7d4-4e3b-b91e-d0d05f084ad3")
 	)
 	(pad "2" thru_hole roundrect
 		(at 0.75 0)
 		(size 1.8 1.8)
-		(drill 0.8)
+		(drill 1)
 		(layers "*.Cu" "*.Mask")
 		(remove_unused_layers no)
 		(roundrect_rratio 0.2)
-		(uuid "6830f50f-c3fa-46bf-a6c2-2b3f49157c60")
+		(zone_connect 1)
+		(uuid "773e5bfd-4e73-4260-a968-7a878c5d74ab")
 	)
 	(pad "2" thru_hole roundrect
 		(at 3.25 0)
 		(size 1.8 1.8)
-		(drill 0.8)
+		(drill 1)
 		(layers "*.Cu" "*.Mask")
 		(remove_unused_layers no)
 		(roundrect_rratio 0.2)
-		(uuid "c2df54d2-21ed-4b1a-98d1-64275a560d9f")
+		(zone_connect 1)
+		(uuid "c25b8de3-8c89-48a8-8a9e-01594292c9f1")
 	)
 	(embedded_fonts no)
 	(model "${KIPRJMOD}/WT-1205.step"

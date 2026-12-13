@@ -6,10 +6,11 @@
 #include "hardware/adc.h"
 
 ssd1306_t disp;
-
-
+int offset = 0;
+int screen;
 void drawMain() {
-
+    screen = 1;
+    offset = 0;
     ssd1306_clear(&disp);
     std::string status = std::format("{} WPM ", speed);
 
@@ -89,13 +90,20 @@ void drawMain() {
 }
 
 void drawMenu() {
+    for (int i = 0; i < optionList.size(); i++) {
+        optionList.at(i).load();
+    }
+    screen = 2;
     std::stringstream str;
     ssd1306_clear(&disp);
 
-    int offset = selected_item - 3;
-    if (offset <= 0) {
-        offset = 0;
+    if (selected_item < offset) {
+        offset = selected_item;
     }
+    if (selected_item > offset + 3) {
+        offset = selected_item - 3;
+    }
+
     for (int i = 0; i + offset < optionList.size() && i < 5; i++) {
 
         ssd1306_draw_string_with_font(&disp, 4, 5 + (15 * i), 1, font_8x5, optionList.at(i + offset).name.c_str());

@@ -16,6 +16,8 @@ critical_section_t hw_cs;
 critical_section_t midi_cs;
 critical_section_t decode_cs;
 critical_section_t elements_cs;
+critical_section_t speed_cs;
+critical_section_t play_cs;
 
 alarm_pool_t* alarmPool = nullptr;
 
@@ -107,7 +109,6 @@ bool pause = false;
 int lastKeyMode;
 bool midiqueue = false;
 bool needSave = false;
-bool startGame = false;
 
 
 std::string decodeChar(std::vector<int> el) {
@@ -149,6 +150,20 @@ int getElementSize() {
     critical_section_enter_blocking(&elements_cs);
     int x = elements.size();
     critical_section_exit(&elements_cs);
+    return x;
+}
+
+int getPlaybackSize() {
+    critical_section_enter_blocking(&play_cs);
+    int x = playbackStr.size();
+    critical_section_exit(&play_cs);
+    return x;
+}
+
+std::string getFirstPlayback(int index, int start) {
+    critical_section_enter_blocking(&play_cs);
+    std::string x = playbackStr.substr(index, start);
+    critical_section_exit(&play_cs);
     return x;
 }
 
@@ -237,6 +252,8 @@ int main() {
     critical_section_init(&midi_cs);
     critical_section_init(&decode_cs);
     critical_section_init(&elements_cs);
+    critical_section_init(&speed_cs);
+    critical_section_init(&play_cs);
 
     stdio_init_all();
     board_init();
@@ -315,14 +332,14 @@ int main() {
 
 
     optionList.push_back(MenuOption("<- Back",
-        [](MenuOption& self) {clicked_item = -1; selected_item = -1; drawMain();}
+        [](MenuOption& self) {clicked_item = -1; selected_item = -1; nextdraw = 1;}
     ));
 
     optionList.push_back(MenuOption("Speed", "{} WPM", speed, defSpeed, speedMax, speedMin,
         [](MenuOption& self) {self.value += 1; setSpeed(self.value);},
         [](MenuOption& self) {if (self.value > 1) { self.value -= 1; setSpeed(self.value); }},
         [](MenuOption& self) {setSpeed(self.value);},
-        [](MenuOption& self) {self.value = speed;}
+        [](MenuOption& self) {critical_section_enter_blocking(&speed_cs); self.value = speed;critical_section_exit(&speed_cs);}
     ));
 
 
@@ -387,7 +404,7 @@ int main() {
     ));
 
     optionList.push_back(MenuOption("Reset Settings    ->",
-        [](MenuOption& self) {reset(true);for (int i = 0; i < optionList.size(); i++) { optionList.at(i).load(); } selected_item = -1; clicked_item = -1; setSpeed(speed); setTone(tone); drawMain();}
+        [](MenuOption& self) {selected_item = -1; clicked_item = -1; reset(true);for (int i = 0; i < optionList.size(); i++) { optionList.at(i).load(); }  setSpeed(speed); setTone(tone); nextdraw = 1;}
     ));
 
     optionList.push_back(MenuOption("About             ->",
@@ -404,6 +421,7 @@ int main() {
                 setSpeed(speed - 1);
                 nextdraw = 1;
             }
+
         } else {
             if (clicked_item > -1) {
                 optionList.at(clicked_item).turnL();
@@ -437,7 +455,7 @@ int main() {
 
         dit_state = !gpio_get(dit_pin);
         dah_state = !gpio_get(dah_pin);
-
+        flash_safe_execute_core_init();
         multicore_launch_core1(keyer);
         while (true) {
 
@@ -467,10 +485,6 @@ int main() {
                 nextdraw = 0;
                 drawMenu();
             }
-            if (playbackStr.length() > 0) {
-                playStr();
-            }
-
 
             if (!swlock && !gpio_get(rot_sw)) {
                 swlock = true;
@@ -484,10 +498,7 @@ int main() {
                     if (selected_item == -1) {
                         selected_item = 1;
                         print(std::format("selected {} clicked {}\n", selected_item, clicked_item));
-                        for (int i = 0; i < optionList.size(); i++) {
-                            optionList.at(i).load();
-                        }
-                        drawMenu();
+                        nextdraw = 2;
                     } else {
                         if (clicked_item != -1) {
                             clicked_item = -1;
@@ -495,16 +506,16 @@ int main() {
                             print(std::format("save\n"));
                             needSave = true;
 
-                            drawMenu();
+                            nextdraw = 2;
                         } else {
                             if (optionList.at(selected_item).useBool) {
                                 optionList.at(selected_item).select();
-                                drawMenu();
+                                nextdraw = 2;
                             } else if (optionList.at(selected_item).useAction) {
                                 optionList.at(selected_item).select();
                             } else {
                                 clicked_item = selected_item;
-                                drawMenu();
+                                nextdraw = 2;
                             }
 
 
@@ -516,33 +527,25 @@ int main() {
             }
             if (swlock && !gpio_get(rot_sw) && to_ms_since_boot(get_absolute_time()) - rotPress > 4000) {
                 pause = false;
-                startGame = true;
-                while (startGame) {
-                    continue;
-                }
                 multicore_reset_core1();
-
-                game();
+                key(false);
+                while (true) {
+                    game();
+                }
 
             }
             if (swlock && !gpio_get(rot_sw) && to_ms_since_boot(get_absolute_time()) - rotPress > 1000 && !cllock) {
                 if (selected_item != -1) {
                     cllock = true;
-                    if (optionList.at(selected_item).name == "Tone") {
-                        critical_section_enter_blocking(&hw_cs);
-                    }
                     optionList.at(selected_item).reset();
-                    if (optionList.at(selected_item).name == "Tone") {
-                        critical_section_exit(&hw_cs);
-                    }
-                    drawMenu();
+                    nextdraw = 2;
                 } else {
                     cllock = true;
                     critical_section_enter_blocking(&decode_cs);
                     decode = "";
                     critical_section_exit(&decode_cs);
 
-                    drawMain();
+                    nextdraw = 1;
                 }
             }
             if (USBMode[1]) {
@@ -574,27 +577,48 @@ void keyer() {
     lastKeyMode = keyerMode;
     lastDit = dit_state;
     lastDah = dah_state;
+    bool lastPause = false;
     while (true) {
-        while (pause) {
-            continue;
-        }
-        if (startGame) {
-            startGame = false;
-            while (true) { continue; }
-        }
-        if (keyerMode != lastKeyMode) {
-            pwm_set_gpio_level(pwm_pin, 0);
+        if (getPlaybackSize() > 0) {
+            alarm_pool_destroy(alarmPool);
+            alarmPool = alarm_pool_create_with_unused_hardware_alarm(16);
+            key(false);
             last = -1;
             curent = -1;
             next = -1;
             lastPressed = -1;
             lastKeyMode = keyerMode;
+            playStr();
+        }
+        if (pause && !lastPause) {
             alarm_pool_destroy(alarmPool);
             alarmPool = alarm_pool_create_with_unused_hardware_alarm(16);
-
+            key(false);
+            last = -1;
+            curent = -1;
+            next = -1;
+            lastPressed = -1;
+            lastKeyMode = keyerMode;
+        }
+        if (pause) {
+            lastPause = pause;
+            continue;
         }
 
+        if (keyerMode != lastKeyMode) {
+            alarm_pool_destroy(alarmPool);
+            alarmPool = alarm_pool_create_with_unused_hardware_alarm(16);
+            key(false);
+            last = -1;
+            curent = -1;
+            next = -1;
+            lastPressed = -1;
+            lastKeyMode = keyerMode;
+        }
+        critical_section_enter_blocking(&speed_cs);
         bTime = basetime;
+        critical_section_exit(&speed_cs);
+
         bWeight = weight;
 
         dit_state = !gpio_get(dit_pin);
@@ -653,43 +677,6 @@ void keyer() {
 
                 }
 
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
-                    print(" ");
-                    if (USBMode[1]) {
-                        sendKey(" ");
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += " ";
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    hasSpace = true;
-                    if (recordMode) {
-                        recordArr.pop_back();
-                        recordArr.push_back(space);
-                    }
-                } else if (getElementSize() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
-                    critical_section_enter_blocking(&elements_cs);
-
-                    print("\n" + decodeChar(elements));
-                    if (USBMode[1]) {
-                        sendKey(decodeChar(elements));
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += decodeChar(elements);
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    elements.clear();
-                    critical_section_exit(&elements_cs);
-
-                    if (recordMode && recordArr.size() > 0) {
-                        recordArr.push_back(gap);
-                    }
-                }
-
                 break;
             case 4:
                 if (curent == -1 && dit_state) {
@@ -719,40 +706,7 @@ void keyer() {
                     }
                 }
 
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
-                    print(" ");
-                    if (USBMode[1]) {
-                        sendKey(" ");
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += " ";
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    hasSpace = true;
-                    if (recordMode) {
-                        recordArr.pop_back();
-                        recordArr.push_back(space);
-                    }
-                } else if (getElementSize() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
-                    critical_section_enter_blocking(&elements_cs);
-                    print("\n" + decodeChar(elements));
-                    if (USBMode[1]) {
-                        sendKey(decodeChar(elements));
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += decodeChar(elements);
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    elements.clear();
-                    critical_section_exit(&elements_cs);
-                    if (recordMode && recordArr.size() > 0) {
-                        recordArr.push_back(gap);
-                    }
-                }
+
                 break;
             case 1:
                 if (dah_state && dit_state) {
@@ -784,42 +738,6 @@ void keyer() {
                     }
                 }
 
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
-                    print(" ");
-                    if (USBMode[1]) {
-                        sendKey(" ");
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += " ";
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    hasSpace = true;
-                    if (recordMode) {
-                        recordArr.pop_back();
-                        recordArr.push_back(space);
-                    }
-                } else if (getElementSize() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
-                    critical_section_enter_blocking(&elements_cs);
-                    print(decodeChar(elements));
-                    if (USBMode[1]) {
-                        sendKey(decodeChar(elements));
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += decodeChar(elements);
-                    critical_section_exit(&decode_cs);
-
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    elements.clear();
-                    critical_section_exit(&elements_cs);
-                    if (recordMode && recordArr.size() > 0) {
-                        recordArr.push_back(gap);
-                    }
-                }
-
                 break;
             case 0:
                 if (curent == -1) {
@@ -831,41 +749,6 @@ void keyer() {
                         doDit(bTime, bWeight);
                     } else if (dah_state) {
                         doDah(bTime, bWeight);
-                    }
-                }
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
-                    print(" ");
-                    if (USBMode[1]) {
-                        sendKey(" ");
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += " ";
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    hasSpace = true;
-                    if (recordMode) {
-                        recordArr.pop_back();
-                        recordArr.push_back(space);
-                    }
-                } else if (getElementSize() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
-                    critical_section_enter_blocking(&elements_cs);
-                    print(decodeChar(elements));
-                    if (USBMode[1]) {
-                        sendKey(decodeChar(elements));
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += decodeChar(elements);
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-
-                    elements.clear();
-                    critical_section_exit(&elements_cs);
-                    if (recordMode && recordArr.size() > 0) {
-                        recordArr.push_back(gap);
                     }
                 }
 
@@ -888,45 +771,45 @@ void keyer() {
                         doDah(bTime, bWeight);
                     }
                 }
-                if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
-                    print(" ");
-                    if (USBMode[1]) {
-                        sendKey(" ");
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += " ";
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    hasSpace = true;
-                    if (recordMode) {
-                        recordArr.pop_back();
-                        recordArr.push_back(space);
-                    }
-                } else if (getElementSize() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
-                    critical_section_enter_blocking(&elements_cs);
-                    print(decodeChar(elements));
-                    if (USBMode[1]) {
-                        sendKey(decodeChar(elements));
-                    }
-                    critical_section_enter_blocking(&decode_cs);
-                    decode += decodeChar(elements);
-                    critical_section_exit(&decode_cs);
-                    if (selected_item == -1) {
-                        nextdraw = 1;
-                    }
-                    elements.clear();
-                    critical_section_exit(&elements_cs);
-                    if (recordMode && recordArr.size() > 0) {
-                        recordArr.push_back(gap);
-                    }
-                }
 
                 break;
 
             default:
                 break;
+            }
+            if (to_ms_since_boot(get_absolute_time()) - lastChar > bTime * 7 && !hasSpace && curent == -1) {
+                print(" ");
+                if (USBMode[1]) {
+                    sendKey(" ");
+                }
+                critical_section_enter_blocking(&decode_cs);
+                decode += " ";
+                critical_section_exit(&decode_cs);
+                if (selected_item == -1) {
+                    nextdraw = 1;
+                }
+                hasSpace = true;
+                if (recordMode) {
+                    recordArr.pop_back();
+                    recordArr.push_back(space);
+                }
+            } else if (getElementSize() > 0 && to_ms_since_boot(get_absolute_time()) - lastChar > bTime * ditDahThreshold && curent == -1) {
+                critical_section_enter_blocking(&elements_cs);
+                print(decodeChar(elements));
+                if (USBMode[1]) {
+                    sendKey(decodeChar(elements));
+                }
+                critical_section_enter_blocking(&decode_cs);
+                decode += decodeChar(elements);
+                critical_section_exit(&decode_cs);
+                if (selected_item == -1) {
+                    nextdraw = 1;
+                }
+                elements.clear();
+                critical_section_exit(&elements_cs);
+                if (recordMode && recordArr.size() > 0) {
+                    recordArr.push_back(gap);
+                }
             }
         }
         lastDit = dit_state;
@@ -942,6 +825,7 @@ void gpio_callback(uint gpio, uint32_t events) {
 
 
 void setSpeed(int x) {
+    critical_section_enter_blocking(&speed_cs);
     if (x > 0) {
         speed = x;
         if (speed < speedMin) {
@@ -953,7 +837,7 @@ void setSpeed(int x) {
         print(std::format("change speed {}\n", speed));
         needSave = true;
     }
-
+    critical_section_exit(&speed_cs);
 }
 
 void setTone(int x) {
@@ -992,13 +876,7 @@ void setKeyerMode(int x) {
 
 void reset(bool screen) {
     for (int i = 0; i < optionList.size(); i++) {
-        if (optionList.at(i).name == "Tone") {
-            critical_section_enter_blocking(&hw_cs);
-        }
         optionList.at(i).reset();
-        if (optionList.at(i).name == "Tone") {
-            critical_section_exit(&hw_cs);
-        }
     }
     highScore = 0;
     ssd1306_clear(&disp);
@@ -1048,6 +926,7 @@ void loadSettings() {
     }
     setTone(tone);
     setSpeed(speed);
+    needSave = false;
 }
 
 static void safeSave(void* param) {
@@ -1072,18 +951,27 @@ void print(std::string str) {
 void playStr() {
     std::vector<int> el;
     uint32_t timer = to_ms_since_boot(get_absolute_time());
+    std::string currentChar = "";
     while (true) {
+        while (pause) {
+            continue;
+        }
         el.clear();
+        currentChar = "";
         for (int x = 0; x < strs.size(); x++) {
-            if (strs[x] == playbackStr.substr(0, 1)) {
+            if (strs[x] == getFirstPlayback(0, 1)) {
                 el = chars[x];
+                currentChar = getFirstPlayback(0, 1);
+                break;
             }
         }
         if (el.empty()) {
+
             critical_section_enter_blocking(&decode_cs);
-            decode += playbackStr.substr(0, 1);
+            decode += " ";
             critical_section_exit(&decode_cs);
-            print(playbackStr.substr(0, 1));
+            print(" ");
+
             while (to_ms_since_boot(get_absolute_time()) - timer < basetime * 7)
             {
                 continue;
@@ -1120,16 +1008,18 @@ void playStr() {
                 continue;
             }
 
-            print(playbackStr.substr(0, 1));
+            print(currentChar);
             critical_section_enter_blocking(&decode_cs);
-            decode += playbackStr.substr(0, 1);
+            decode += currentChar;
             critical_section_exit(&decode_cs);
 
         }
-        drawMain();
-
+        nextdraw = screen;
+        critical_section_enter_blocking(&play_cs);
         playbackStr.erase(0, 1);
-        if (playbackStr.length() == 0) {
+        critical_section_exit(&play_cs);
+
+        if (getPlaybackSize() == 0) {
             break;
         }
     }
@@ -1204,6 +1094,7 @@ void tud_cdc_rx_cb(uint8_t itf) {
         break;
     case 2:
         setSpeed(buf[1]);
+        nextdraw = screen;
         break;
     case 3:
         setWeight(buf[1]);
@@ -1215,8 +1106,6 @@ void tud_cdc_rx_cb(uint8_t itf) {
         break;
     case 6:
         pause = buf[1];
-        setSpeed(speed);
-        key(false);
         break;
     case 7:
         knobthing = ((speed - speedMin) / speedMax) * 31;
@@ -1227,11 +1116,19 @@ void tud_cdc_rx_cb(uint8_t itf) {
         serialD(std::format("\n{:#x}\n", buff[0]));
         break;
     case 8:
-        if (playbackStr.size() > 0) {
-            playbackStr.substr(0, playbackStr.size() - 1);
+        if (getPlaybackSize() > 0) {
+            getFirstPlayback(0, getPlaybackSize() - 1);
         }
         break;
     case 10:
+        critical_section_enter_blocking(&play_cs);
+        playbackStr = "";
+        critical_section_exit(&play_cs);
+        critical_section_enter_blocking(&decode_cs);
+        decode = "";
+        critical_section_exit(&decode_cs);
+        pause = false;
+        nextdraw = screen;
         break;
     default:
         for (int i = 0; i < CFG_TUD_CDC_RX_BUFSIZE;i++) {
@@ -1240,42 +1137,9 @@ void tud_cdc_rx_cb(uint8_t itf) {
                 break;
             }
         }
+        critical_section_enter_blocking(&play_cs);
         playbackStr += std::string(buf);
+        critical_section_exit(&play_cs);
         break;
     }
-
-    //     char buff[1] = { 0x8C };
-    //     tud_cdc_n_write(0, (void*)buff, 1);
-    //     tud_cdc_n_write_flush(0);
-    //     uart_puts(uart0, "\n0x8C\n");
-    // }
-    // } else if (buf[0] == 0x00 && buf[1] == 0x17 || buf[1] == 0x18) {
-    //     char buff[1] = { 0xC0 };
-    //     tud_cdc_n_write(0, (void*)buff, 1);
-    //     tud_cdc_n_write_flush(0);
-    //     uart_puts(uart0, "\n0xC0\n");
-    // } else if (buf[0] == 0x0F && buf[17] != 0x00) {
-    //         char buff[1] = { 0x8C };
-    //         tud_cdc_n_write(0, (void*)buff, 1);
-    //         tud_cdc_n_write_flush(0);
-    //         uart_puts(uart0, "\n0x8C\n");
-    //     } else if (buf[0] == 0x02) {
-    //         setSpeed(buf[1]);
-    //         if (selected_item == -1) {
-    //             drawMain();
-    //         } else {
-    //             for (int i = 0; i < optionList.size(); i++) {
-    //                 optionList.at(i).load();
-    //                 drawMenu();
-    //             }
-    //         }
-    //     }
-
-
-// tud_cdc_n_write(0, buf, CFG_TUD_CDC_RX_BUFSIZE);
-// tud_cdc_n_write_flush(0);
-// tud_cdc_n_write(0, (void*)asciichar, 1);
-// asciichar += 1;
-// tud_cdc_n_write_flush(0);
-
 }

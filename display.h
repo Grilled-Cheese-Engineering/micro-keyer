@@ -42,6 +42,8 @@ extern int highScore;
 extern int speedMin;
 extern int speedMax;
 
+extern int screen;
+
 extern int selected_item;
 extern int clicked_item;
 
@@ -58,6 +60,8 @@ extern critical_section_t decode_cs;
 extern std::string decode;
 
 extern void (*running)();
+
+extern int offset;
 
 void setSpeed(int x);
 void setTone(int x);
